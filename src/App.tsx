@@ -44,14 +44,14 @@ function ConfiguredApp({ url, anonKey }: { url: string; anonKey: string }) {
       {(session) => (
         <>
           <KeepSheetsBanner client={client} user={session.user} />
-          <Shell client={client} userId={session.user.id} email={session.user.email ?? ''} />
+          <Shell client={client} userId={session.user.id} email={session.user.email ?? ''} guest={session.user.is_anonymous === true} />
         </>
       )}
     </AuthGate>
   )
 }
 
-function Shell({ client, userId, email }: { client: SupabaseClient; userId: string; email: string }) {
+function Shell({ client, userId, email, guest }: { client: SupabaseClient; userId: string; email: string; guest: boolean }) {
   // A link from an e-mail or a notification can open a sheet directly: /?sheet=<id>.
   const [openSheetId, setOpenSheetId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('sheet'))
   const [sectionId, setSectionId] = useState('sheets')
@@ -135,7 +135,7 @@ function Shell({ client, userId, email }: { client: SupabaseClient; userId: stri
         <span className="spacer" />
         <NotificationBell />
         <ThemePicker />
-        <AccountMenu email={email} onSignOut={() => guard(() => void client.auth.signOut())} />
+        <AccountMenu email={email} guest={guest} onSignOut={() => guard(() => void client.auth.signOut())} />
       </header>
       <main className={section.id !== 'sheets' || openSheetId === null ? 'page page-list' : 'page page-sheet'}>
         {section.Page ? (

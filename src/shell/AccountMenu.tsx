@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 /**
  * The signed-in account in the header: a round button with the e-mail's initial that opens a small
- * panel with the full address and Sign out. Keeps the header narrow enough for phones.
+ * panel with the full address and Sign out. Keeps the header narrow enough for phones. A guest (MVP guest
+ * mode) has no Sign out: their sheets live only in this browser's guest account.
  */
-export function AccountMenu({ email, onSignOut }: { email: string; onSignOut: () => void }) {
+export function AccountMenu({ email, onSignOut, guest = false }: { email: string; onSignOut: () => void; guest?: boolean }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -29,7 +30,8 @@ export function AccountMenu({ email, onSignOut }: { email: string; onSignOut: ()
     }
   }, [open])
 
-  const initial = (email.trim()[0] ?? '?').toUpperCase()
+  const name = guest ? 'Guest' : email
+  const initial = (name.trim()[0] ?? '?').toUpperCase()
   return (
     <div className="account-menu" ref={rootRef}>
       <button
@@ -39,26 +41,32 @@ export function AccountMenu({ email, onSignOut }: { email: string; onSignOut: ()
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        aria-label={`Account: ${email}`}
-        title={email}
+        aria-label={`Account: ${name}`}
+        title={name}
         onClick={() => setOpen((o) => !o)}
       >
         {initial}
       </button>
       {open && (
         <div id={panelId} className="account-panel card" role="group" aria-label="Account">
-          <p className="account-label">Signed in as</p>
-          <p className="account-email">{email}</p>
-          <button
-            type="button"
-            className="btn-sm"
-            onClick={() => {
-              setOpen(false)
-              onSignOut()
-            }}
-          >
-            Sign out
-          </button>
+          {guest ? (
+            <p className="account-email">Guest in this browser</p>
+          ) : (
+            <>
+              <p className="account-label">Signed in as</p>
+              <p className="account-email">{email}</p>
+              <button
+                type="button"
+                className="btn-sm"
+                onClick={() => {
+                  setOpen(false)
+                  onSignOut()
+                }}
+              >
+                Sign out
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
