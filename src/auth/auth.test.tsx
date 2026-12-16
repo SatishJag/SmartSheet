@@ -28,6 +28,7 @@ function makeAuthClient(initial: Session | null = null) {
     }),
     signInWithPassword: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
     signUp: vi.fn().mockResolvedValue({ data: { session: null, user: null }, error: null }),
+    signInAnonymously: vi.fn().mockResolvedValue({ data: { session: null, user: null }, error: null }),
   }
   const client = { auth } as unknown as SupabaseClient
   return {
@@ -48,7 +49,7 @@ describe('AuthGate', () => {
   it('shows the sign-in form when there is no session', async () => {
     const { client } = makeAuthClient()
     const children = vi.fn(() => <p>app content</p>)
-    render(<AuthGate client={client}>{children}</AuthGate>)
+    render(<AuthGate client={client} guest={false}>{children}</AuthGate>)
 
     expect(await screen.findByLabelText('Email')).toBeInTheDocument()
     expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password')
@@ -58,7 +59,7 @@ describe('AuthGate', () => {
 
   it('shows a loading state while the initial session is read', async () => {
     const { client } = makeAuthClient()
-    render(<AuthGate client={client}>{() => <p>app content</p>}</AuthGate>)
+    render(<AuthGate client={client} guest={false}>{() => <p>app content</p>}</AuthGate>)
     expect(screen.getByText('Loading...')).toBeInTheDocument()
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
     await screen.findByLabelText('Email')
@@ -66,13 +67,13 @@ describe('AuthGate', () => {
 
   it('renders children immediately when a session already exists', async () => {
     const { client } = makeAuthClient(fakeSession)
-    render(<AuthGate client={client}>{(s) => <p>hello {s.user.email}</p>}</AuthGate>)
+    render(<AuthGate client={client} guest={false}>{(s) => <p>hello {s.user.email}</p>}</AuthGate>)
     expect(await screen.findByText('hello test@example.com')).toBeInTheDocument()
   })
 
   it('renders children after sign-in delivers a session', async () => {
     const { client, auth, deliver } = makeAuthClient()
-    render(<AuthGate client={client}>{(s) => <p>hello {s.user.email}</p>}</AuthGate>)
+    render(<AuthGate client={client} guest={false}>{(s) => <p>hello {s.user.email}</p>}</AuthGate>)
 
     await screen.findByLabelText('Email')
     fillAndSubmit('test@example.com', 'not-a-real-password', 'Sign in')
@@ -94,7 +95,7 @@ describe('AuthGate', () => {
       data: { session: null },
       error: { message: 'Invalid login credentials' },
     })
-    render(<AuthGate client={client}>{() => <p>app content</p>}</AuthGate>)
+    render(<AuthGate client={client} guest={false}>{() => <p>app content</p>}</AuthGate>)
 
     await screen.findByLabelText('Email')
     fillAndSubmit('test@example.com', 'wrong', 'Sign in')
@@ -104,7 +105,7 @@ describe('AuthGate', () => {
 
   it('create-account toggle calls signUp and shows the confirm-email message', async () => {
     const { client, auth } = makeAuthClient()
-    render(<AuthGate client={client}>{() => <p>app content</p>}</AuthGate>)
+    render(<AuthGate client={client} guest={false}>{() => <p>app content</p>}</AuthGate>)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create account' }))
     fillAndSubmit('new@example.com', 'not-a-real-password', 'Create account')
@@ -123,7 +124,7 @@ describe('AuthGate', () => {
 
   it('unsubscribes from auth changes on unmount', async () => {
     const { client, unsubscribe } = makeAuthClient()
-    const { unmount } = render(<AuthGate client={client}>{() => <p>x</p>}</AuthGate>)
+    const { unmount } = render(<AuthGate client={client} guest={false}>{() => <p>x</p>}</AuthGate>)
     await screen.findByLabelText('Email')
     expect(unsubscribe).not.toHaveBeenCalled()
     unmount()
@@ -148,6 +149,52 @@ function makeSheetsClient(opts: { list?: Result; insert?: Result }) {
   const from = vi.fn(() => ({ select, insert }))
   return { client: { from } as unknown as SupabaseClient, from, select, order, range, insert, insertSelect }
 }
+
+describe('AuthGate: guest mode (MVP, no sign-in screen)', () => {
+  const guestSession = { ...fakeSession, user: { id: 'guest-1', email: '', is_anonymous: true } } as unknown as Session
+
+  it('signs a visitor with no session in as a guest, with no sign-in form', async () => {
+    const { client, auth, deliver } = makeAuthClient()
+    auth.signInAnonymously.mockImplementation(async () => {
+      deliver('SIGNED_IN', guestSession)
+      return { data: { session: guestSession, user: guestSession.user }, error: null }
+    })
+    render(<AuthGate client={client} guest>{(s) => <p>hello {s.user.id}</p>}</AuthGate>)
+    expect(await screen.findByText('hello guest-1')).toBeInTheDocument()
+    expect(auth.signInAnonymously).toHaveBeenCalledTimes(1)
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
+  })
+
+  it('keeps an existing session instead of making a new guest', async () => {
+    const { client, auth } = makeAuthClient(fakeSession)
+    render(<AuthGate client={client} guest>{(s) => <p>hello {s.user.email}</p>}</AuthGate>)
+    expect(await screen.findByText('hello test@example.com')).toBeInTheDocument()
+    expect(auth.signInAnonymously).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the email form, saying why, when a guest session cannot start', async () => {
+    const { client, auth } = makeAuthClient()
+    auth.signInAnonymously.mockResolvedValue({ data: { session: null, user: null }, error: { message: 'Anonymous sign-ins are disabled' } })
+    render(<AuthGate client={client} guest>{() => <p>app content</p>}</AuthGate>)
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not start a guest session: Anonymous sign-ins are disabled')
+  })
+
+  it('after signing out, shows the email form with Continue as guest, and makes no guest by itself', async () => {
+    const { client, auth, deliver } = makeAuthClient(fakeSession)
+    render(<AuthGate client={client} guest>{(s) => <p>hello {s.user.email || s.user.id}</p>}</AuthGate>)
+    await screen.findByText('hello test@example.com')
+    deliver('SIGNED_OUT', null)
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument()
+    expect(auth.signInAnonymously).not.toHaveBeenCalled()
+    auth.signInAnonymously.mockImplementation(async () => {
+      deliver('SIGNED_IN', guestSession)
+      return { data: { session: guestSession, user: guestSession.user }, error: null }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue as guest' }))
+    expect(await screen.findByText('hello guest-1')).toBeInTheDocument()
+  })
+})
 
 describe('SheetList', () => {
   it('shows a loading state, then "No sheets yet" for an empty list', async () => {

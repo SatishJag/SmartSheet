@@ -45,11 +45,11 @@ afterEach(() => {
 })
 
 describe('ProcorePanelPage', () => {
-  it('asks a signed-out planner to sign in, and shows nothing else', async () => {
+  it('opens a visitor with no session straight into Plan with AI as a guest (MVP guest mode)', async () => {
     stubFetch()
     render(<ProcorePanelPage client={client(false)} location={LOCATION} />)
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
-    expect(screen.queryByText(/Wizard/)).not.toBeInTheDocument()
+    expect(await screen.findByText('Wizard embedded project=BKK-03')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
   })
 
   it('shows Plan with AI embedded, on the Procore project it was opened on', async () => {
