@@ -217,3 +217,23 @@ describe('import: the Data centre master is not an import template (PR review)',
     })
   })
 })
+
+describe('import: requests Claude Opus 5.5 accepts (AI drafting set-up)', () => {
+  it('lets the model choose the tool (forced tool choice is a 400 on Opus 5.5) and opts into refusal fallbacks', async () => {
+    const acts = [ref('Z1', 'Pour slab', '')]
+    const ai = fakeAi({ estimates: [{ code: 'Z1', days: 5, reason: 'Typical slab pour.' }] })
+    await planImport(source(), { hints: { fileName: 'p.xlsx', sheetNames: [] }, activities: acts, scheduleType: null }, config(ai.client))
+    const body = (ai.create.mock.calls[0] as unknown as [Record<string, unknown>])[0]
+    expect(body.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true })
+    expect(body.betas).toEqual(['server-side-fallback-2026-07-01'])
+    expect(body.fallbacks).toBe('default')
+  })
+
+  it('sends no fallbacks to a model that does not take them', async () => {
+    const ai = fakeAi({ estimates: [] })
+    await planImport(source(), { hints: { fileName: 'p.xlsx', sheetNames: [] }, activities: [ref('Z1', 'Pour slab', '')], scheduleType: null }, { ...config(ai.client), model: 'claude-opus-4-8' })
+    const body = (ai.create.mock.calls[0] as unknown as [Record<string, unknown>])[0]
+    expect(body.fallbacks).toBeUndefined()
+    expect(body.betas).toBeUndefined()
+  })
+})
