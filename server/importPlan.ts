@@ -20,7 +20,7 @@ import type {
   ImportRequest,
   ImportTemplateLink,
 } from '../src/planner/types'
-import type { AnthropicLike } from './ai'
+import { REFUSAL_FALLBACK_BETA, REFUSAL_FALLBACK_MODELS, type AnthropicLike } from './ai'
 import type { Logger } from './log'
 import { PlannerError } from './planner'
 
@@ -185,7 +185,10 @@ export async function prepareImport(source: HistorySource, req: ImportRequest): 
 type BetaMessage = Anthropic.Beta.Messages.BetaMessage
 type ToolUse = Anthropic.Beta.Messages.BetaToolUseBlock
 
-/** One forced tool call; the tool input, or null on any failure (logged). */
+/**
+ * One tool call; the tool input, or null on any failure (logged). The model chooses the tool (`auto`): Claude
+ * Opus 5.5 refuses a forced tool choice with a 400, and the system prompt asks for an answer only through it.
+ */
 async function callTool(config: ImportConfig, tool: Anthropic.Beta.Messages.BetaTool, prompt: string, event: string, maxTokens = 8000): Promise<unknown> {
   if (!config.anthropic) return null
   const deadline = AbortSignal.timeout(config.aiDeadlineMs)
@@ -198,8 +201,9 @@ async function callTool(config: ImportConfig, tool: Anthropic.Beta.Messages.Beta
         max_tokens: maxTokens,
         system: 'You help import construction schedules from spreadsheets. Answer only through the tool.',
         tools: [tool],
-        tool_choice: { type: 'tool', name: tool.name },
+        tool_choice: { type: 'auto', disable_parallel_tool_use: true },
         messages: [{ role: 'user', content: prompt }],
+        ...(REFUSAL_FALLBACK_MODELS.has(config.model) ? { betas: [REFUSAL_FALLBACK_BETA], fallbacks: 'default' as const } : {}),
       },
       { timeout: config.aiTimeoutMs, maxRetries: 1, signal },
     )
